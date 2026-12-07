@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mortgage Application Agent</title>
+<meta name="claude:search" content="A proof-of-concept mortgage application processing agent. An applicant answers six guided steps, uploads supporting documents, and a rules engine checks age, income, credit, loan limits, loan-to-value and debt-to-income, sending exceptions to an underwriter console for human approval. It ends with an on-screen decision and a downloadable PDF or HTML report. Similar to a loan origination system or pre-approval wizard.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a calm, exact lending office; the agent speaks plainly, the rules speak in tables.
+   IDEA: a loan file on a planning desk: a conversation on the left, the underwriting worksheet on the right.
+   PICTURE: the live interview card and the worksheet of rule checks are the picture.
+   COLOUR and TYPE: stone ground, white panels, black ink, brick accent; Schibsted Grotesk throughout.
+   LAYOUT: brick title strip with tabs; two columns (chat 1fr, worksheet 380px) stacking under 900px. */
+:root{color-scheme:light dark;
+--bg:light-dark(#e7e4df,#171513);--panel:light-dark(#ffffff,#221f1c);--ink:light-dark(#141414,#ece8e2);
+--mute:light-dark(#5d5852,#a9a29a);--line:light-dark(#d3cec6,#3a3530);--brick:light-dark(#c8371e,#ec5c40);
+--soft:light-dark(#f4f2ee,#1c1a17);--pass:light-dark(#2f6b3a,#7cc48a);--cond:light-dark(#8a5a00,#e0b050);
+--refer:light-dark(#1f4fa8,#86a8ef);--decl:light-dark(#b02a14,#ff7a60)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+button,input,select,textarea{font:inherit;color:inherit}
+.top{background:var(--brick);color:#fff;padding:14px max(4vw,16px) 0;display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:8px 24px}
+.brand{padding-bottom:12px}.brand b{display:block;font-size:22px;line-height:1.1}.brand span{font-size:14px;opacity:.9}
+.tabs{display:flex;gap:4px;flex-wrap:wrap}
+.tabs button{background:transparent;border:0;color:#fff;padding:10px 16px;min-height:44px;border-radius:8px 8px 0 0;cursor:pointer;font-weight:500}
+.tabs button.on{background:var(--bg);color:var(--ink)}
+.badge{display:inline-block;background:#fff;color:var(--brick);border-radius:99px;font-size:13px;padding:0 7px;margin-left:4px;font-weight:700}
+.tabs button.on .badge{background:var(--brick);color:#fff}
+main{max-width:1280px;margin:0 auto;padding:24px max(3vw,12px) 64px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:24px;align-items:start}
+@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}}
+h1,h2,h3{line-height:1.1;margin:0;text-wrap:balance}
+h1{font-size:clamp(28px,4vw,40px)}h2{font-size:22px}h3{font-size:17px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:20px}
+.msg{display:flex;gap:12px;margin:0 0 14px;align-items:flex-start}
+.av{flex:none;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:14px;background:var(--ink);color:var(--bg)}
+.msg .b{background:var(--panel);border:1px solid var(--line);border-radius:4px 12px 12px 12px;padding:12px 16px;max-width:680px}
+.msg.user{flex-direction:row-reverse}.msg.user .av{background:var(--brick);color:#fff}
+.msg.user .b{background:var(--soft);border-radius:12px 4px 12px 12px}
+.msg .b p{margin:0 0 6px}.msg .b p:last-child{margin:0}
+.msg .b ul{margin:6px 0 0;padding-left:20px}
+.alert{border-left:4px solid var(--decl)!important}.alert.warn{border-left-color:var(--cond)!important}.alert.info{border-left-color:var(--refer)!important}
+.kv{font-size:14px;color:var(--mute)}
+.card{margin-top:8px}
+.card h2{margin-bottom:4px}.card .lead{color:var(--mute);margin:0 0 16px}
+.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:14px 18px}
+.f label{display:block;font-weight:500;font-size:15px;margin-bottom:4px}
+.f .h{font-size:13px;color:var(--mute);margin-top:3px}
+.f .e{font-size:14px;color:var(--decl);margin-top:3px;font-weight:500}
+input[type=text],input[type=email],input[type=tel],input[type=date],input[type=number],select,textarea{width:100%;min-height:44px;padding:9px 12px;border:1px solid var(--line);border-radius:6px;background:var(--soft);font-size:16px}
+textarea{min-height:84px;resize:vertical}
+.f.bad input,.f.bad select,.f.bad textarea{border-color:var(--decl);outline:1px solid var(--decl)}
+:focus-visible{outline:3px solid var(--refer);outline-offset:2px}
+.chk{display:flex;gap:10px;align-items:flex-start;grid-column:1/-1}.chk input{width:22px;height:22px;flex:none;margin-top:2px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:18px}
+.btn{min-height:44px;padding:10px 18px;border-radius:6px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);cursor:pointer;font-weight:500}
+.btn.ghost{background:transparent;color:var(--ink)}.btn.brick{background:var(--brick);border-color:var(--brick);color:#fff}
+.btn.sm{min-height:36px;padding:6px 12px;font-size:14px}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+.docs{display:grid;gap:10px}
+.slot{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;align-items:center;border:1px dashed var(--line);border-radius:8px;padding:12px 14px;background:var(--soft)}
+.slot.ok{border-style:solid;border-color:var(--pass)}.slot.bad{border-style:solid;border-color:var(--decl)}
+.slot.drag{background:var(--panel);border-color:var(--refer)}
+.slot .n{font-weight:500}.slot .s{font-size:13px;color:var(--mute);grid-column:1/-1}
+.slot .s.err{color:var(--decl);font-weight:500}
+.side{display:grid;gap:16px;position:sticky;top:12px}
+@media(max-width:900px){.side{position:static}}
+.side h3{margin-bottom:10px}
+.steps{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.steps li{display:flex;gap:10px;align-items:center;padding:5px 0;color:var(--mute)}
+.steps li i{flex:none;width:22px;height:22px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;font-style:normal;font-size:12px;font-weight:700}
+.steps li.done{color:var(--ink)}.steps li.done i{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.steps li.cur{color:var(--ink);font-weight:700}.steps li.cur i{border-color:var(--brick);color:var(--brick)}
+.figs{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.fig2{background:var(--soft);border-radius:8px;padding:10px 12px}
+.fig2 small{display:block;font-size:13px;color:var(--mute)}.fig2 b{font-size:22px;white-space:nowrap}
+.rl{list-style:none;margin:0;padding:0;font-size:14px}
+.rl li{display:grid;grid-template-columns:86px minmax(0,1fr);gap:8px;padding:6px 0;border-top:1px solid var(--line);align-items:start}
+.rl .tag{justify-self:start;margin-top:1px}
+.tag{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border-radius:99px;white-space:nowrap;border:1px solid currentColor}
+.t-pass{color:var(--pass)}.t-cond{color:var(--cond)}.t-refer{color:var(--refer)}.t-decline{color:var(--decl)}
+.empty{color:var(--mute);font-size:14px;margin:0}
+.verdict{border-radius:10px;padding:22px;color:#fff;margin-bottom:16px}
+.v-pass{background:#2f6b3a}.v-cond{background:#8a5a00}.v-refer{background:#1f4fa8}.v-decline{background:#b02a14}
+.verdict small{font-size:14px;opacity:.9}.verdict h1{margin:4px 0}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:500}
+td.num{text-align:right;white-space:nowrap}
+.sec{margin-top:22px}.sec h3{margin-bottom:8px}
+.scroll{overflow-x:auto}
+.scen{display:grid;gap:8px}
+.scen button{text-align:left;width:100%}
+.uwgrid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:24px;align-items:start}
+@media(max-width:900px){.uwgrid{grid-template-columns:minmax(0,1fr)}}
+.radios{display:grid;gap:8px}.radios label{display:flex;gap:10px;align-items:center;min-height:40px;padding:6px 12px;border:1px solid var(--line);border-radius:6px;background:var(--soft);cursor:pointer}
+.radios input{width:20px;height:20px}
+.audit{list-style:none;padding:0;margin:0;font-size:14px}.audit li{padding:5px 0;border-top:1px solid var(--line)}
+.audit time{color:var(--mute);white-space:nowrap;margin-right:8px}
+.memo{white-space:pre-wrap;background:var(--soft);border-radius:8px;padding:14px;font-size:15px}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:8px;z-index:20;max-width:90vw}
+#modal{position:fixed;inset:0;background:rgba(0,0,0,.5);display:grid;place-items:center;z-index:30;padding:16px}
+#modal .panel{width:min(860px,100%);max-height:90vh;overflow:auto}
+.note{font-size:13px;color:var(--mute);margin-top:12px}
+@media(prefers-reduced-motion:no-preference){.msg{animation:in .25s ease-out}@keyframes in{from{opacity:0;transform:translateY(6px)}}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}.msg .b{max-width:100%}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><b>Northgate Lending</b><span>Mortgage Application Agent · proof of concept (fictional lender)</span></div>
+  <nav class="tabs" aria-label="Views">
+    <button data-v="app" class="on">Application</button>
+    <button data-v="uw">Underwriter console<span id="qb" class="badge" hidden>1</span></button>
+    <button data-v="rules">Business rules</button>
+  </nav>
+</header>
+<main>
+  <section id="v-app">
+    <div class="grid">
+      <div><div id="log" aria-live="polite"></div><div id="card"></div></div>
+      <aside class="side">
+        <div class="panel"><h3>Loan file <span id="cid" class="kv"></span></h3><ol class="steps" id="steps"></ol></div>
+        <div class="panel"><h3>Key figures</h3><div class="figs" id="figs"></div><p class="note">Estimates use the program rate table, 1.2% property tax and 0.35% insurance a year.</p></div>
+        <div class="panel"><h3>Live rule checks</h3><ul class="rl" id="live"></ul></div>
+        <div class="panel"><h3>Demo scenarios</h3><p class="empty" style="margin-bottom:10px">Pre-fill every step with sample data, then click through.</p><div class="scen" id="scen"></div></div>
+      </aside>
+    </div>
+  </section>
+  <section id="v-uw" hidden></section>
+  <section id="v-rules" hidden></section>
+</main>
+<div id="modal" hidden><div class="panel"><div id="mbody"></div><div class="row"><button class="btn" id="mclose">Close</button></div></div></div>
+<div id="toast" hidden></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num=v=>{const n=parseFloat(String(v??'').replace(/[$,\s]/g,''));return isFinite(n)?n:0};
+const has=v=>v!==undefined&&v!==null&&String(v).trim()!=='';
+const money=n=>isFinite(n)?'$'+Math.round(n).toLocaleString('en-US'):'—';
+const pct=n=>isFinite(n)?(n*100).toFixed(1)+'%':'—';
+const now=()=>new Date().toLocaleString('en-US',{dateStyle:'medium',timeStyle:'short'});
+
+/* ---------- Policy (pre-defined business parameters) ---------- */
+const P={minAge:18,maxAgeAtMaturity:80,minLoan:50000,confLimit:832750,fhaLimit:524225,vaLimit:1500000,jumboMax:3000000,
+  committee:1000000,dtiOk:.43,dtiMax:.50,front:.31,resStd:2,resJumbo:6,maxFile:10*1048576};
+const MINSCORE={Conventional:620,FHA:580,VA:580,Jumbo:700};
+const RATES={Conventional:{30:6.5,15:5.75},FHA:{30:6.25,15:5.6},VA:{30:6.0,15:5.5},Jumbo:{30:6.75,15:6.1}};
+const MAXLTV={Conventional:{Primary:.97,'Second home':.90,Investment:.85},FHA:{Primary:.965},VA:{Primary:1},Jumbo:{Primary:.80,'Second home':.75,Investment:.70}};
+const ROLES=['Underwriter','Senior underwriter','Credit committee'];
+const STATES='AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY'.split(' ');
+const SEV={pass:0,cond:1,refer:2,decline:3};
+const LBL={pass:'Pass',cond:'Condition',refer:'Refer',decline:'Decline'};
+
+const STEPS=[
+ {id:'start',title:'Welcome',lead:'This agent collects your information, checks it against lending policy and gives you a decision. It takes about five minutes.',
+  fields:[{id:'consent',type:'check',label:'I agree that Northgate Lending may use this information to evaluate my application (demo only: nothing leaves your browser).',req:1}]},
+ {id:'you',title:'About you',lead:'Tell me who is applying.',fields:[
+  {id:'name',label:'Full legal name',req:1},{id:'dob',label:'Date of birth',type:'date',req:1},
+  {id:'email',label:'Email',type:'email',req:1},{id:'phone',label:'Mobile phone',type:'tel',req:1,hint:'10-digit U.S. number'},
+  {id:'res',label:'Residency status',type:'select',req:1,opts:['U.S. citizen','Permanent resident','Non-permanent resident (work visa)','Foreign national (no U.S. residency)']},
+  {id:'vet',label:'U.S. military service',type:'select',req:1,opts:['No','Yes, veteran or active duty']}]},
+ {id:'job',title:'Employment and income',lead:'Lenders check that the payment fits your income.',fields:[
+  {id:'emp',label:'Employment type',type:'select',req:1,opts:['Salaried (W-2)','Self-employed','Retired','Not employed']},
+  {id:'employer',label:'Employer or business name',hint:'Required if salaried or self-employed'},
+  {id:'yrs',label:'Years in current job or business',type:'number',req:1},
+  {id:'inc',label:'Gross annual income',type:'money',req:1},
+  {id:'oth',label:'Other monthly income',type:'money',hint:'Rental, pension, child support. Optional.'},
+  {id:'debt',label:'Monthly debt payments',type:'money',req:1,hint:'Car, student loans, card minimums'},
+  {id:'assets',label:'Savings left after down payment and closing costs',type:'money',req:1}]},
+ {id:'credit',title:'Credit history',lead:'An estimate is fine; the lender pulls the actual report later.',fields:[
+  {id:'score',label:'Credit score',type:'number',req:1,hint:'300 to 850'},
+  {id:'bk',label:'Bankruptcy',type:'select',req:1,opts:['None','Discharged 2 to 7 years ago','Within the last 2 years']},
+  {id:'fc',label:'Foreclosure or short sale',type:'select',req:1,opts:['None','More than 3 years ago','Within the last 3 years']},
+  {id:'late',label:'Payments 30+ days late, last 12 months',type:'select',req:1,opts:['0','1','2 or more']}]},
+ {id:'loan',title:'Property and loan',lead:'Now the home and the loan you want.',fields:[
+  {id:'purpose',label:'Loan purpose',type:'select',req:1,opts:['Purchase','Refinance']},
+  {id:'ptype',label:'Property type',type:'select',req:1,opts:['Single-family home','Condominium','Townhouse','2 to 4 unit property','Manufactured home']},
+  {id:'occ',label:'Occupancy',type:'select',req:1,opts:['Primary','Second home','Investment']},
+  {id:'state',label:'Property state',req:1,hint:'Two-letter code, e.g. TX'},
+  {id:'price',label:'Purchase price or appraised value',type:'money',req:1},
+  {id:'down',label:'Down payment (equity, if refinancing)',type:'money',req:1},
+  {id:'ltype',label:'Loan program',type:'select',req:1,opts:['Conventional','FHA','VA','Jumbo']},
+  {id:'term',label:'Term',type:'select',req:1,opts:['30 years','15 years']}]},
+ {id:'docs',title:'Supporting documents',lead:'Upload each document as PDF, JPG or PNG, up to 10 MB. The list depends on your answers.'},
+ {id:'review',title:'Review and sign',lead:'Check your answers, then sign to submit.',fields:[
+  {id:'attest',type:'check',req:1,label:'I certify that the information in this application is true and complete.'},
+  {id:'sig',label:'Type your full legal name to sign',req:1}]}
+];
+
+/* ---------- State ---------- */
+const KEY='mortgage-agent-v1';
+const fresh=()=>({step:0,d:{},docs:{},extra:[],log:[],audit:[],status:'draft',caseId:'MA-'+Math.floor(100000+Math.random()*900000),outcome:null,results:[],uw:[],memo:''});
+let S=fresh();
+try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&s.caseId)S=Object.assign(fresh(),s)}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+let errs={};
+const audit=t=>S.audit.push({t:now(),e:t});
+const say=(who,html,cls='')=>{S.log.push({who,html,cls})};
+
+/* ---------- Calculations ---------- */
+function calc(d){
+  const o={};
+  if(has(d.dob)){const b=new Date(d.dob+'T00:00'),t=new Date();if(!isNaN(b)){let a=t.getFullYear()-b.getFullYear();if(t<new Date(t.getFullYear(),b.getMonth(),b.getDate()))a--;o.age=a}}
+  o.term=parseInt(d.term)||30;
+  const price=num(d.price),down=num(d.down);
+  if(price>0&&has(d.down)){o.price=price;o.loan=price-down;o.ltv=o.loan/price}
+  if(o.loan>0&&RATES[d.ltype]){o.rate=RATES[d.ltype][o.term];const r=o.rate/1200,n=o.term*12;
+    o.pi=o.loan*r/(1-Math.pow(1+r,-n));o.tax=price*.012/12;o.ins=price*.0035/12;
+    o.mi=d.ltype==='Conventional'&&o.ltv>.8?o.loan*.005/12:d.ltype==='FHA'?o.loan*.0055/12:0;
+    o.piti=o.pi+o.tax+o.ins+o.mi}
+  if(has(d.inc)||has(d.oth))o.minc=num(d.inc)/12+num(d.oth);
+  if(o.piti&&o.minc>0){o.front=o.piti/o.minc;o.back=(o.piti+num(d.debt))/o.minc}
+  if(o.piti&&has(d.assets))o.reserves=num(d.assets)/o.piti;
+  return o;
+}
+
+/* ---------- Business rules ---------- */
+const R=(id,area,name,text,onFail,run)=>({id,area,name,text,onFail,run});
+const RULES=[
+ R('AP-01','Applicant','Minimum age','Applicant must be at least 18 years old.','Decline (knockout)',
+   (d,c)=>c.age==null?null:c.age<P.minAge?['decline',`Applicant is ${c.age}; the minimum age is 18.`]:['pass',`Applicant is ${c.age}.`]),
+ R('AP-02','Applicant','Age at loan maturity','Age at the end of the term above 80 is referred to an underwriter.','Refer',
+   (d,c)=>c.age==null||!has(d.term)?null:c.age+c.term>P.maxAgeAtMaturity?['refer',`Applicant would be ${c.age+c.term} when the loan matures.`]:['pass',`Age ${c.age+c.term} at maturity.`]),
+ R('AP-03','Applicant','Residency','Citizens and permanent residents qualify; work-visa holders are referred; foreign nationals are declined.','Refer / Decline',
+   d=>!has(d.res)?null:d.res.startsWith('Foreign')?['decline','Foreign nationals are outside this lending program.']:d.res.startsWith('Non')?['refer','Visa type and expiry date must be verified.']:['pass',d.res+'.']),
+ R('EM-01','Employment','Employment history','Two years in the same job or business; less is referred. No job and no other income is declined.','Refer / Decline',
+   d=>!has(d.emp)?null:d.emp==='Not employed'?(num(d.oth)>0?['refer','Not employed; other income must be verified.']:['decline','No employment and no other income.']):d.emp==='Retired'?['pass','Retirement income.']:num(d.yrs)<2?['refer',`Only ${num(d.yrs)} years in the current position.`]:['pass',`${num(d.yrs)} years in the current position.`]),
+ R('EM-02','Employment','Self-employment','Self-employed income is averaged from two years of tax returns.','Condition',
+   d=>!has(d.emp)?null:d.emp==='Self-employed'?['cond','Underwriting to average two years of tax-return income.']:['pass','Not self-employed.']),
+ R('CR-01','Credit','Minimum credit score','Conventional 620, FHA 580, VA 580, Jumbo 700.','Decline',
+   d=>!has(d.score)||!MINSCORE[d.ltype]?null:num(d.score)<MINSCORE[d.ltype]?['decline',`Score ${num(d.score)} is below the ${d.ltype} minimum of ${MINSCORE[d.ltype]}.`]:['pass',`Score ${num(d.score)} meets the ${d.ltype} minimum of ${MINSCORE[d.ltype]}.`]),
+ R('CR-02','Credit','Bankruptcy','Within 2 years is declined; 2 to 7 years ago is referred.','Refer / Decline',
+   d=>!has(d.bk)?null:d.bk.startsWith('Within')?['decline','Bankruptcy within the last 2 years.']:d.bk.startsWith('Disch')?['refer','Bankruptcy discharged 2 to 7 years ago.']:['pass','No bankruptcy.']),
+ R('CR-03','Credit','Foreclosure','Within 3 years is declined; older needs a letter of explanation.','Condition / Decline',
+   d=>!has(d.fc)?null:d.fc.startsWith('Within')?['decline','Foreclosure or short sale within the last 3 years.']:d.fc.startsWith('More')?['cond','Letter of explanation for past foreclosure.']:['pass','No foreclosure.']),
+ R('CR-04','Credit','Recent late payments','One late payment needs an explanation; two or more are referred.','Condition / Refer',
+   d=>!has(d.late)?null:d.late==='0'?['pass','No recent late payments.']:d.late==='1'?['cond','Letter of explanation for one late payment.']:['refer','Two or more late payments in 12 months.']),
+ R('LN-01','Loan','Program loan limits','Loan at least $50,000. Conventional up to $832,750; FHA up to $524,225; VA up to $1,500,000; Jumbo $832,751 to $3,000,000.','Input error',
+   (d,c)=>c.loan==null||!has(d.ltype)?null:(m=>m?['decline',m]:['pass',`${money(c.loan)} is within the ${d.ltype} range.`])(limitMsg(d.ltype,c.loan))),
+ R('LN-02','Loan','Large-loan approval','Loans over $1,000,000 need credit committee sign-off.','Refer',
+   (d,c)=>c.loan==null?null:c.loan>P.committee?['refer',`${money(c.loan)} is over $1,000,000 and needs credit committee approval.`]:['pass','Under the $1,000,000 approval threshold.']),
+ R('LN-03','Loan','Loan-to-value','Maximum LTV by program and occupancy (see table below).','Decline',
+   (d,c)=>c.ltv==null||!has(d.ltype)||!has(d.occ)?null:(m=>m==null?['decline',`${d.ltype} is not offered for ${d.occ.toLowerCase()} properties.`]:c.ltv>m+1e-9?['decline',`LTV ${pct(c.ltv)} is above the ${pct(m)} maximum.`]:['pass',`LTV ${pct(c.ltv)} within ${pct(m)}.`])(MAXLTV[d.ltype]?.[d.occ])),
+ R('LN-04','Loan','Mortgage insurance','Conventional LTV over 80% requires private mortgage insurance; FHA carries MIP.','Condition',
+   (d,c)=>c.ltv==null||!has(d.ltype)?null:d.ltype==='Conventional'&&c.ltv>.8?['cond',`PMI required at ${pct(c.ltv)} LTV.`]:d.ltype==='FHA'?['cond','FHA mortgage insurance premium applies.']:['pass','No mortgage insurance needed.']),
+ R('LN-05','Loan','Program eligibility','VA requires military service; FHA and VA require a primary residence.','Input error',
+   d=>!has(d.ltype)?null:d.ltype==='VA'&&!String(d.vet).startsWith('Yes')?['decline','VA loans require military service.']:(d.ltype==='VA'||d.ltype==='FHA')&&has(d.occ)&&d.occ!=='Primary'?['decline',`${d.ltype} loans are for primary residences only.`]:['pass',`Eligible for ${d.ltype}.`]),
+ R('LN-06','Loan','Property type','Condos need HOA review; 2 to 4 units need a rent schedule; manufactured homes are referred.','Condition / Refer',
+   d=>!has(d.ptype)?null:d.ptype==='Manufactured home'?['refer','Manufactured home needs underwriter review.']:d.ptype==='Condominium'?['cond','HOA questionnaire and budget review.']:d.ptype.startsWith('2')?['cond','Rent schedule for the extra units.']:['pass',d.ptype+'.']),
+ R('AF-01','Affordability','Debt-to-income (back-end)','Up to 43% passes; 43% to 50% is referred; over 50% is declined.','Refer / Decline',
+   (d,c)=>c.back==null?null:c.back>P.dtiMax?['decline',`DTI ${pct(c.back)} is over the 50% maximum.`]:c.back>P.dtiOk?['refer',`DTI ${pct(c.back)} is between 43% and 50%.`]:['pass',`DTI ${pct(c.back)}.`]),
+ R('AF-02','Affordability','Housing ratio (front-end)','A housing payment over 31% of income adds a condition.','Condition',
+   (d,c)=>c.front==null?null:c.front>P.front?['cond',`Housing payment is ${pct(c.front)} of income; verify payment history.`]:['pass',`Housing ratio ${pct(c.front)}.`]),
+ R('AF-03','Affordability','Cash reserves','At least 2 months of payments in savings (6 for Jumbo); less is referred.','Refer',
+   (d,c)=>c.reserves==null?null:(m=>c.reserves<m?['refer',`${c.reserves.toFixed(1)} months of reserves; ${m} required.`]:['pass',`${c.reserves.toFixed(1)} months of reserves.`])(d.ltype==='Jumbo'?P.resJumbo:P.resStd)),
+ R('DC-01','Documents','Required documents','Every required document uploaded as PDF, JPG or PNG, 10 MB or less.','Input error',
+   d=>S.step<5&&S.status==='draft'?null:(m=>m.length?['decline','Missing: '+m.join(', ')]:['pass','All required documents received.'])(reqDocs(d).filter(x=>!S.docs[x.id]).map(x=>x.name)))
+];
+function limitMsg(t,l){
+  if(l<P.minLoan)return `The loan amount ${money(l)} is below the $50,000 minimum.`;
+  if(t==='Conventional'&&l>P.confLimit)return `${money(l)} is above the conventional limit of $832,750. Choose Jumbo, or increase the down payment.`;
+  if(t==='FHA'&&l>P.fhaLimit)return `${money(l)} is above the FHA limit of $524,225.`;
+  if(t==='VA'&&l>P.vaLimit)return `${money(l)} is above the VA program limit of $1,500,000.`;
+  if(t==='Jumbo'&&l<=P.confLimit)return `${money(l)} fits the conventional limit. Choose Conventional instead of Jumbo.`;
+  if(t==='Jumbo'&&l>P.jumboMax)return `${money(l)} is above the Jumbo maximum of $3,000,000.`;
+  return '';
+}
+function scoped(i){const d={};STEPS.slice(0,i+1).forEach(s=>(s.fields||[]).forEach(f=>{if(has(S.d[f.id]))d[f.id]=S.d[f.id]}));return d}
+function evaluate(d=S.d){const c=calc(d);return RULES.map(r=>{const o=r.run(d,c);return o?{id:r.id,name:r.name,sev:o[0],detail:o[1]}:null}).filter(Boolean)}
+const worst=rs=>rs.reduce((m,r)=>SEV[r.sev]>SEV[m]?r.sev:m,'pass');
+
+function reqDocs(d){
+  const L=[{id:'id',name:'Government photo ID'},{id:'bank',name:'Bank statements, last 2 months'}];
+  if(d.emp==='Salaried (W-2)')L.push({id:'pay',name:'Pay stubs, last 30 days'},{id:'w2',name:'W-2 forms, last 2 years'});
+  if(d.emp==='Self-employed')L.push({id:'tax',name:'Tax returns, last 2 years'},{id:'pl',name:'Year-to-date profit and loss'});
+  if(d.emp==='Retired')L.push({id:'ret',name:'Pension or Social Security award letter'});
+  if(String(d.res).startsWith('Non'))L.push({id:'visa',name:'Visa and work authorization'});
+  if(d.ltype==='VA')L.push({id:'coe',name:'VA Certificate of Eligibility'});
+  L.push(d.purpose==='Refinance'?{id:'mst',name:'Current mortgage statement'}:{id:'pa',name:'Signed purchase agreement'});
+  return L.concat(S.extra);
+}
+function authority(){const c=calc(S.d);return c.loan>P.committee?2:(S.d.ltype==='Jumbo'||(c.back||0)>.45||String(S.d.bk).startsWith('Disch'))?1:0}
+
+/* ---------- Validation (errors and alerts) ---------- */
+function validate(i){
+  const st=STEPS[i],d=S.d,e={},c=calc(d);
+  (st.fields||[]).forEach(f=>{if(f.req&&(f.type==='check'?!d[f.id]:!has(d[f.id])))e[f.id]=f.type==='check'?'Please tick this box to continue.':'This field is required.'});
+  if(st.id==='you'){
+    if(has(d.name)&&!/^[A-Za-z][A-Za-z'.-]*(\s+[A-Za-z][A-Za-z'.-]*)+$/.test(d.name.trim()))e.name='Enter first and last name, letters only.';
+    if(has(d.dob)){if(c.age==null)e.dob='Enter a valid date.';else if(new Date(d.dob+'T00:00')>new Date())e.dob='Date of birth cannot be in the future.';else if(c.age>110)e.dob='Please check the year.'}
+    if(has(d.email)&&!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(d.email))e.email='Enter a valid email address.';
+    if(has(d.phone)&&String(d.phone).replace(/\D/g,'').replace(/^1(?=\d{10}$)/,'').length!==10)e.phone='Enter a 10-digit phone number.';
+  }
+  if(st.id==='job'){
+    if((d.emp==='Salaried (W-2)'||d.emp==='Self-employed')&&!has(d.employer))e.employer='Employer or business name is required.';
+    if(has(d.yrs)&&(num(d.yrs)<0||num(d.yrs)>60))e.yrs='Enter 0 to 60 years.';
+    if(has(d.yrs)&&c.age!=null&&num(d.yrs)>c.age-14)e.yrs=`That is more than your working life (age ${c.age}).`;
+    if(has(d.inc)&&num(d.inc)<0)e.inc='Income cannot be negative.';
+    if(has(d.inc)&&d.emp!=='Not employed'&&num(d.inc)===0)e.inc='Enter your annual income.';
+    if(num(d.inc)>20000000)e.inc='Please check this amount.';
+    ['oth','debt','assets'].forEach(k=>{if(has(d[k])&&num(d[k])<0)e[k]='Cannot be negative.'});
+  }
+  if(st.id==='credit'&&has(d.score)){const s=num(d.score);if(!Number.isInteger(s)||s<300||s>850)e.score='Credit scores run from 300 to 850.'}
+  if(st.id==='loan'){
+    if(has(d.state)&&!STATES.includes(String(d.state).trim().toUpperCase()))e.state='Enter a valid two-letter U.S. state code.';
+    if(has(d.price)&&num(d.price)<=0)e.price='Enter the property value.';
+    if(has(d.down)&&num(d.down)<0)e.down='Cannot be negative.';
+    if(has(d.price)&&has(d.down)&&num(d.down)>=num(d.price))e.down='Down payment must be less than the price.';
+    if(!e.price&&!e.down&&c.loan!=null&&has(d.ltype)){const m=limitMsg(d.ltype,c.loan);if(m)e.ltype=m}
+    if(has(d.ltype)&&!e.ltype){const o=RULES.find(r=>r.id==='LN-05').run(d,c);if(o[0]!=='pass')e.ltype=o[1]+(d.ltype==='VA'&&!String(d.vet).startsWith('Yes')?' Choose another program.':'')}
+  }
+  if(st.id==='docs')reqDocs(d).forEach(x=>{if(!S.docs[x.id])e['doc_'+x.id]='Required.'});
+  if(st.id==='review'&&has(d.sig)&&d.sig.trim().toLowerCase()!==String(d.name).trim().toLowerCase())e.sig='Signature must match the name on the application: '+d.name;
+  return e;
+}
+function checkFile(f){
+  if(!/\.(pdf|jpe?g|png)$/i.test(f.name))return 'Only PDF, JPG or PNG files are accepted.';
+  if(f.size===0)return 'This file is empty.';
+  if(f.size>P.maxFile)return `This file is ${(f.size/1048576).toFixed(1)} MB; the limit is 10 MB.`;
+  return '';
+}
+
+/* ---------- Agent conversation ---------- */
+function summary(i){
+  const d=S.d,st=STEPS[i];
+  if(st.id==='start')return 'I consent. Let’s begin.';
+  if(st.id==='docs')return 'Uploaded: '+reqDocs(d).map(x=>esc(S.docs[x.id]?.name)).join(', ');
+  if(st.id==='review')return 'Signed by '+esc(d.sig)+'. Submit my application.';
+  return st.fields.map(f=>`<span class="kv">${esc(f.label)}:</span> ${esc(f.type==='money'&&has(d[f.id])?money(num(d[f.id])):d[f.id])}`).filter((x,k)=>has(d[st.fields[k].id])).join('<br>');
+}
+function agentNote(i,before){
+  const st=STEPS[i],c=calc(S.d),rs=evaluate(scoped(i)),seen=new Set(before.map(r=>r.id));
+  const fresh=rs.filter(r=>!seen.has(r.id)&&r.sev!=='pass');
+  let p=[];
+  if(st.id==='you')p.push(`Thanks, ${esc(String(S.d.name).split(' ')[0])}. You are ${c.age}.`);
+  if(st.id==='job'&&c.minc)p.push(`I count ${money(c.minc)} of monthly income against ${money(num(S.d.debt))} of monthly debts.`);
+  if(st.id==='credit')p.push(`Noted a score of ${num(S.d.score)}. I will check it against the program minimum once you choose a loan.`);
+  if(st.id==='loan')p.push(`A ${c.term}-year ${esc(S.d.ltype)} loan of ${money(c.loan)} at ${c.rate}% comes to about <b>${money(c.piti)}</b> a month with tax and insurance. LTV ${pct(c.ltv)}, DTI ${pct(c.back)}.`);
+  if(st.id==='docs')p.push('All documents received and checked for type and size.');
+  if(fresh.length)p.push('Things I flagged:<ul>'+fresh.map(r=>`<li><span class="tag t-${r.sev}">${LBL[r.sev]}</span> ${esc(r.detail)}</li>`).join('')+'</ul>');
+  return p;
+}
+function cont(){
+  const i=S.step;errs=validate(i);
+  if(Object.keys(errs).length){
+    const n=Object.keys(errs).length;
+    say('agent',`<p>I can’t continue yet: ${n} ${n>1?'fields need':'field needs'} attention.</p><ul>${Object.entries(errs).map(([k,v])=>`<li>${esc(label(k))}: ${esc(v)}</li>`).join('')}</ul>`,'alert');
+    audit(`Validation failed on "${STEPS[i].title}" (${n} issue${n>1?'s':''})`);render();return;
+  }
+  const before=evaluate(scoped(i-1));
+  say('user',summary(i));audit(`Completed step: ${STEPS[i].title}`);
+  if(STEPS[i].id==='review')return submit();
+  const notes=agentNote(i,before);
+  const rs=evaluate(scoped(i)),kill=rs.find(r=>r.sev==='decline');
+  if(kill&&i>0){
+    say('agent','<p>'+notes.join('</p><p>')+'</p>');
+    say('agent',`<p><b>I have to stop here.</b> ${esc(kill.detail)} This is a knockout rule (${kill.id}), so the application cannot continue.</p>`,'alert');
+    audit(`Knockout rule ${kill.id}: ${kill.detail}`);return finish(rs);
+  }
+  S.step=i+1;const nx=STEPS[S.step];
+  say('agent',(notes.length?'<p>'+notes.join('</p><p>')+'</p>':'')+`<p><b>Step ${S.step} of 6: ${nx.title}.</b> ${nx.lead}</p>`,notes.some(n=>n.includes('flagged'))?'warn alert':'');
+  render();
+}
+function label(k){if(k.startsWith('doc_'))return reqDocs(S.d).find(x=>'doc_'+x.id===k)?.name||'Document';for(const s of STEPS)for(const f of s.fields||[])if(f.id===k)return f.label;return k}
+
+function submit(){
+  const rs=evaluate();S.results=rs;audit('Application submitted and signed');
+  const w=worst(rs);
+  if(w==='refer'){
+    S.status='review';const ex=rs.filter(r=>r.sev==='refer');
+    say('agent',`<p>Your application passed the automatic checks except for ${ex.length} item${ex.length>1?'s':''} that policy says a person must review:</p><ul>${ex.map(r=>`<li>${esc(r.detail)}</li>`).join('')}</ul><p>I have sent case <b>${S.caseId}</b> to the <b>${ROLES[authority()]}</b> queue. You will see the decision here.</p>`,'info alert');
+    audit(`Referred to ${ROLES[authority()]} (${ex.map(r=>r.id).join(', ')})`);render();return;
+  }
+  finish(rs);
+}
+function finish(rs,uw){
+  S.results=rs;S.status='final';const w=worst(rs);
+  const map={decline:['decline','Declined'],cond:['cond','Conditionally approved'],pass:['pass','Pre-approved'],refer:['refer','Pending review']};
+  S.outcome=uw||{sev:map[w][0],title:map[w][1],by:'Automated decision engine'};
+  audit(`Final decision: ${S.outcome.title} (${S.outcome.by})`);
+  say('agent',`<p>Decision ready: <b>${esc(S.outcome.title)}</b>. Your full report is below.</p>`);
+  render();setTimeout(()=>document.getElementById('outcome')?.scrollIntoView({behavior:'smooth',block:'start'}),50);
+}
+function conditions(){
+  const L=S.results.filter(r=>r.sev==='cond').map(r=>r.detail);
+  (S.uw||[]).forEach(u=>{if(u.conds)L.push('Underwriter: '+u.conds)});
+  if(S.outcome&&S.outcome.sev!=='decline')L.push('Satisfactory appraisal at or above the stated value.','Clear title and homeowner’s insurance before closing.','Verification of the documents provided.');
+  return L;
+}
+
+/* ---------- Rendering ---------- */
+function fieldHTML(f){
+  const v=S.d[f.id]??'',e=errs[f.id],id='f_'+f.id;
+  if(f.type==='check')return `<div class="f chk ${e?'bad':''}"><input type="checkbox" id="${id}" data-k="${f.id}" ${v?'checked':''}><label for="${id}">${esc(f.label)}${e?`<div class="e">${esc(e)}</div>`:''}</label></div>`;
+  const ctl=f.type==='select'?`<select id="${id}" data-k="${f.id}"><option value="">Choose…</option>${f.opts.map(o=>`<option ${o===v?'selected':''}>${esc(o)}</option>`).join('')}</select>`
+    :`<input id="${id}" data-k="${f.id}" type="${f.type==='money'?'text':f.type||'text'}" ${f.type==='money'||f.type==='number'?'inputmode="decimal"':''} value="${esc(v)}" ${f.type==='money'?'placeholder="$"':''}>`;
+  return `<div class="f ${e?'bad':''}"><label for="${id}">${esc(f.label)}${f.req?'':' <span class="kv">(optional)</span>'}</label>${ctl}${f.hint?`<div class="h">${esc(f.hint)}</div>`:''}${e?`<div class="e" role="alert">${esc(e)}</div>`:''}</div>`;
+}
+function docsHTML(){
+  return `<div class="docs">${reqDocs(S.d).map(x=>{const f=S.docs[x.id],e=errs['doc_'+x.id]||S.docErr?.[x.id];
+    return `<div class="slot ${f?'ok':e?'bad':''}" data-slot="${x.id}"><div class="n">${esc(x.name)}</div>
+    <label class="btn sm ghost" for="u_${x.id}">${f?'Replace':'Upload'}</label><input type="file" id="u_${x.id}" data-up="${x.id}" accept=".pdf,.jpg,.jpeg,.png" hidden>
+    <div class="s ${e&&!f?'err':''}">${f?`✓ ${esc(f.name)} · ${(f.size/1024).toFixed(0)} KB`:e?esc(e):'Drop a file here or choose Upload.'}</div></div>`}).join('')}</div>
+    <div class="row"><button type="button" class="btn sm ghost" id="sampleDocs">Attach sample documents (demo)</button></div>`;
+}
+function reviewHTML(){
+  const d=S.d,c=calc(d);
+  const rows=STEPS.slice(1,5).flatMap(s=>s.fields.filter(f=>has(d[f.id])).map(f=>`<tr><td>${esc(f.label)}</td><td>${esc(f.type==='money'?money(num(d[f.id])):d[f.id])}</td><td><button type="button" class="btn sm ghost" data-goto="${STEPS.indexOf(s)}">Edit</button></td></tr>`));
+  return `<div class="scroll"><table class="stack"><thead><tr><th>Item</th><th>Your answer</th><th></th></tr></thead><tbody>${rows.join('')}
+   <tr><td>Estimated monthly payment</td><td><b>${money(c.piti)}</b></td><td></td></tr></tbody></table></div><div style="height:16px"></div>`;
+}
+function cardHTML(){
+  if(S.status==='review')return `<div class="panel card"><h2>Waiting for underwriter review</h2><p class="lead">Case ${S.caseId} is in the ${ROLES[authority()]} queue. Open the Underwriter console tab to act as the reviewer.</p><button class="btn brick" data-view="uw">Open underwriter console</button></div>`;
+  if(S.status==='final')return outcomeHTML();
+  const st=STEPS[S.step];
+  return `<form class="panel card" id="form" novalidate><div class="kv">${S.step?`Step ${S.step} of 6`:'Start'}</div><h2>${st.title}</h2><p class="lead">${st.lead}</p>
+   ${st.id==='docs'?docsHTML():''}${st.id==='review'?reviewHTML():''}
+   <div class="fields">${(st.fields||[]).map(fieldHTML).join('')}</div>
+   <div class="row">${S.step>0?'<button type="button" class="btn ghost" id="back">Back</button>':''}<button class="btn brick" type="submit">${st.id==='review'?'Sign and submit':st.id==='start'?'Start application':'Continue'}</button></div></form>`;
+}
+function outcomeHTML(){
+  const o=S.outcome,c=calc(S.d),conds=conditions();
+  const terms=c.loan?[['Program',`${S.d.ltype}, ${c.term}-year fixed`],['Loan amount',money(c.loan)],['Rate',c.rate+'%'],['Monthly payment (PITI)',money(c.piti)],['Loan-to-value',pct(c.ltv)],['Debt-to-income',pct(c.back)]]:[['Applicant',S.d.name||'—'],['Stage reached',STEPS[S.step].title]];
+  return `<div id="outcome" class="card"><div class="verdict v-${o.sev}"><small>Case ${S.caseId} · ${esc(o.by)}</small><h1>${esc(o.title)}</h1><div>${esc(S.d.name||'')}</div></div>
+  <div class="panel"><div class="scroll"><table><tbody>${terms.map(t=>`<tr><th>${t[0]}</th><td class="num">${esc(t[1])}</td></tr>`).join('')}</tbody></table></div>
+  ${conds.length?`<div class="sec"><h3>${o.sev==='decline'?'Notes':'Conditions to close'}</h3><ul>${conds.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`:''}
+  ${S.uw.length?`<div class="sec"><h3>Human review</h3>${S.uw.map(u=>`<p><b>${esc(u.decision)}</b> by ${esc(u.name)} (${esc(u.role)}), ${esc(u.t)}<br><span class="kv">${esc(u.comment)}</span></p>`).join('')}</div>`:''}
+  <div class="sec"><h3>Rule results</h3><div class="scroll"><table class="stack"><thead><tr><th>Rule</th><th>Result</th><th>Detail</th></tr></thead><tbody>${S.results.map(r=>`<tr><td>${r.id} ${esc(r.name)}</td><td><span class="tag t-${r.sev}">${LBL[r.sev]}</span></td><td>${esc(r.detail)}</td></tr>`).join('')}</tbody></table></div></div>
+  <div class="sec" id="memoBox" ${S.memo?'':'hidden'}><h3>AI underwriting memo</h3><div class="memo" id="memo"></div></div>
+  <div class="row"><button class="btn brick" id="dlPdf">Download PDF report</button><button class="btn" id="dlHtml">Download HTML report</button><button class="btn ghost" id="preview">Preview report</button><button class="btn ghost" id="aiMemo" hidden>Write AI memo</button></div>
+  <div class="row"><button class="btn ghost sm" id="revise">Revise application</button><button class="btn ghost sm" id="restart">Start a new application</button></div>
+  <div class="sec"><h3>Audit trail</h3><ul class="audit">${S.audit.map(a=>`<li><time>${esc(a.t)}</time>${esc(a.e)}</li>`).join('')}</ul></div></div></div>`;
+}
+function sideHTML(){
+  const done=S.status!=='draft'?7:S.step;
+  $('#cid').textContent=S.caseId;
+  $('#steps').innerHTML=STEPS.map((s,i)=>`<li class="${i<done?'done':i===S.step&&S.status==='draft'?'cur':''}"><i>${i<done?'✓':i}</i>${s.title}</li>`).join('')+
+    `<li class="${S.status==='final'?'done':S.status==='review'?'cur':''}"><i>${S.status==='final'?'✓':'7'}</i>${S.status==='review'?'Underwriter review':'Decision'}</li>`;
+  const sd=S.status==='draft'?scoped(S.step):S.d,c=calc(sd);
+  $('#figs').innerHTML=[['Loan amount',money(c.loan)],['Monthly payment',money(c.piti)],['Loan-to-value',pct(c.ltv)],['Debt-to-income',pct(c.back)]].map(x=>`<div class="fig2"><small>${x[0]}</small><b>${x[1]}</b></div>`).join('');
+  const rs=S.status==='draft'?evaluate(sd):S.results;
+  $('#live').innerHTML=rs.length?rs.map(r=>`<li><span class="tag t-${r.sev}">${LBL[r.sev]}</span><span><b>${r.id}</b> ${esc(r.name)}<br><span class="kv">${esc(r.detail)}</span></span></li>`).join(''):'<p class="empty">Rules light up as you answer.</p>';
+}
+function render(){
+  $('#log').innerHTML=S.log.map(m=>`<div class="msg ${m.who}"><div class="av">${m.who==='user'?'You':'AI'}</div><div class="b ${m.cls}">${m.html.startsWith('<')?m.html:'<p>'+m.html+'</p>'}</div></div>`).join('');
+  $('#card').innerHTML=cardHTML();sideHTML();renderUW();
+  const q=S.status==='review';$('#qb').hidden=!q;
+  if(S.memo&&$('#memo'))$('#memo').textContent=S.memo;
+  if(ai&&$('#aiMemo'))$('#aiMemo').hidden=false;
+  if(!dl){['#dlHtml','#dlPdf'].forEach(k=>{if($(k))$(k).hidden=true})}
+  save();
+}
+
+/* ---------- Underwriter console (human in the loop) ---------- */
+let uwErr={};
+function renderUW(){
+  const el=$('#v-uw');
+  if(S.status!=='review'){el.innerHTML=`<div class="panel"><h1>Underwriter console</h1><p class="lead" style="margin-top:8px">No cases are waiting. Applications that trip a referral rule, such as a loan over $1,000,000, DTI between 43% and 50%, short employment or a past bankruptcy, appear here for a person to decide.</p>${S.uw.length?`<p>Last decision on ${S.caseId}: <b>${esc(S.uw.at(-1).decision)}</b> by ${esc(S.uw.at(-1).name)}.</p>`:''}</div>`;return}
+  const c=calc(S.d),ex=S.results.filter(r=>r.sev==='refer'),need=authority(),f=S.uwDraft||{};
+  const E=k=>uwErr[k]?`<div class="e" role="alert">${esc(uwErr[k])}</div>`:'';
+  el.innerHTML=`<div class="uwgrid"><div class="panel"><div class="kv">Case ${S.caseId} · submitted by applicant</div><h1>${esc(S.d.name)}</h1>
+   <div class="sec"><div class="scroll"><table><tbody>${[['Program',`${S.d.ltype}, ${c.term}-year`],['Loan amount',money(c.loan)],['Property',`${S.d.ptype}, ${S.d.occ}, ${String(S.d.state).toUpperCase()}`],['Price or value',money(c.price)],['LTV',pct(c.ltv)],['DTI back / front',pct(c.back)+' / '+pct(c.front)],['Credit score',num(S.d.score)],['Employment',`${S.d.emp}, ${num(S.d.yrs)} yrs`],['Reserves',c.reserves?c.reserves.toFixed(1)+' months':'—'],['Documents',Object.values(S.docs).length+' received']].map(t=>`<tr><th>${t[0]}</th><td class="num">${esc(t[1])}</td></tr>`).join('')}</tbody></table></div></div>
+   <div class="sec"><h3>Exceptions needing a decision</h3>${ex.map(r=>`<label class="chk" style="margin:8px 0"><input type="checkbox" data-ack="${r.id}" ${f['ack_'+r.id]?'checked':''}><span><b>${r.id} ${esc(r.name)}.</b> ${esc(r.detail)}</span></label>`).join('')}${E('ack')}</div>
+   <div class="sec"><h3>Other conditions already set</h3><ul>${S.results.filter(r=>r.sev==='cond').map(r=>`<li>${esc(r.detail)}</li>`).join('')||'<li>None</li>'}</ul></div>
+   ${S.uw.length?`<div class="sec"><h3>Earlier reviews</h3>${S.uw.map(u=>`<p>${esc(u.t)}: <b>${esc(u.decision)}</b> by ${esc(u.name)}. ${esc(u.comment)}</p>`).join('')}</div>`:''}
+   <div class="sec" id="uwMemoBox" ${S.memo?'':'hidden'}><h3>AI risk summary</h3><div class="memo" id="uwMemo"></div></div>
+   <div class="row"><button class="btn ghost sm" id="uwAi" ${ai?'':'hidden'}>Ask AI for a risk summary</button></div></div>
+  <form class="panel" id="uwForm" novalidate><h2>Your decision</h2><p class="lead" style="margin:6px 0 14px">Required approval authority: <b>${ROLES[need]}</b>${need===2?' (loan over $1,000,000)':''}.</p>
+   <div class="fields" style="grid-template-columns:1fr">
+   <div class="f ${uwErr.name?'bad':''}"><label for="uwName">Reviewer name</label><input id="uwName" data-u="name" type="text" value="${esc(f.name||'')}">${E('name')}</div>
+   <div class="f ${uwErr.role?'bad':''}"><label for="uwRole">Your role</label><select id="uwRole" data-u="role"><option value="">Choose…</option>${ROLES.map(r=>`<option ${f.role===r?'selected':''}>${r}</option>`).join('')}</select>${E('role')}</div>
+   <div class="f"><span style="font-weight:500">Decision</span><div class="radios">${['Approve','Approve with conditions','Request more information','Decline'].map(x=>`<label><input type="radio" name="dec" data-u="decision" value="${x}" ${f.decision===x?'checked':''}>${x}</label>`).join('')}</div>${E('decision')}</div>
+   ${f.decision==='Approve with conditions'?`<div class="f ${uwErr.conds?'bad':''}"><label for="uwC">Conditions to add</label><textarea id="uwC" data-u="conds">${esc(f.conds||'')}</textarea>${E('conds')}</div>`:''}
+   ${f.decision==='Request more information'?`<div class="f ${uwErr.ask?'bad':''}"><label for="uwA">Document or information to request</label><input id="uwA" data-u="ask" type="text" value="${esc(f.ask||'')}" placeholder="e.g. Letter explaining employment gap">${E('ask')}</div>`:''}
+   <div class="f ${uwErr.comment?'bad':''}"><label for="uwCm">Rationale (kept in the audit trail)</label><textarea id="uwCm" data-u="comment">${esc(f.comment||'')}</textarea><div class="h">At least 20 characters.</div>${E('comment')}</div>
+   </div><div class="row"><button class="btn brick" type="submit">Record decision</button></div></form></div>`;
+  if(S.memo&&$('#uwMemo'))$('#uwMemo').textContent=S.memo;
+}
+function uwSubmit(){
+  const f=S.uwDraft||{},ex=S.results.filter(r=>r.sev==='refer'),need=authority();uwErr={};
+  if(ex.some(r=>!f['ack_'+r.id]))uwErr.ack='Tick each exception to confirm you reviewed it.';
+  if(!has(f.name))uwErr.name='Enter your name.';
+  if(!has(f.role))uwErr.role='Choose your role.';else if(ROLES.indexOf(f.role)<need)uwErr.role=`A ${f.role} cannot approve this case. It needs ${ROLES[need]} authority.`;
+  if(!has(f.decision))uwErr.decision='Choose a decision.';
+  if(f.decision==='Approve with conditions'&&!has(f.conds))uwErr.conds='List at least one condition.';
+  if(f.decision==='Request more information'&&!has(f.ask))uwErr.ask='Say what the applicant must provide.';
+  if(String(f.comment||'').trim().length<20)uwErr.comment='Write a rationale of at least 20 characters.';
+  if(Object.keys(uwErr).length){audit('Underwriter decision blocked: '+Object.values(uwErr).join(' '));renderUW();toast('Fix the highlighted items before recording.');return}
+  const rec={t:now(),name:f.name.trim(),role:f.role,decision:f.decision,comment:f.comment.trim(),conds:f.decision==='Approve with conditions'?f.conds.trim():''};
+  S.uw.push(rec);S.uwDraft={};audit(`Human review by ${rec.name} (${rec.role}): ${rec.decision}`);
+  if(f.decision==='Request more information'){
+    S.extra.push({id:'x'+S.extra.length,name:f.ask.trim()});S.status='draft';S.step=5;delete S.d.attest;delete S.d.sig;
+    say('agent',`<p>The underwriter asked for one more item: <b>${esc(f.ask)}</b>. Please upload it, then sign again.</p><p class="kv">${esc(rec.comment)}</p>`,'warn alert');
+    render();show('app');toast('Request sent to the applicant.');return;
+  }
+  const out={'Approve':['pass','Approved'],'Approve with conditions':['cond','Approved with conditions'],'Decline':['decline','Declined']}[f.decision];
+  say('agent',`<p>${esc(rec.name)} (${esc(rec.role)}) reviewed your file.</p>`);
+  finish(S.results,{sev:out[0],title:out[1],by:`Human review: ${rec.name}, ${rec.role}`});show('app');toast('Decision recorded.');
+}
+
+/* ---------- Reports ---------- */
+function reportHTML(){
+  const o=S.outcome,c=calc(S.d),d=S.d,col={pass:'#2f6b3a',cond:'#8a5a00',refer:'#1f4fa8',decline:'#b02a14'}[o.sev];
+  const T=rows=>`<table>${rows.map(r=>`<tr><th>${esc(r[0])}</th><td>${esc(r[1])}</td></tr>`).join('')}</table>`;
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Mortgage decision report ${S.caseId}</title><style>body{font:15px/1.5 Arial,sans-serif;color:#141414;max-width:820px;margin:32px auto;padding:0 20px}h1{margin:0}h2{border-bottom:2px solid #141414;padding-bottom:4px;margin-top:28px;font-size:18px}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid #ddd;vertical-align:top}th{width:38%;color:#555;font-weight:normal}.v{background:${col};color:#fff;padding:18px;border-radius:8px}.s{font-size:12px;color:#666}</style></head><body>
+  <p class="s">Northgate Lending (fictional) · Mortgage Application Agent proof of concept · generated ${esc(now())}</p>
+  <div class="v"><div>Case ${S.caseId}</div><h1>${esc(o.title)}</h1><div>${esc(o.by)}</div></div>
+  <h2>Applicant</h2>${T([['Name',d.name],['Date of birth',d.dob],['Age',calc(d).age],['Email',d.email],['Phone',d.phone],['Residency',d.res],['Military service',d.vet]])}
+  <h2>Employment and income</h2>${T([['Employment',d.emp],['Employer',d.employer||'—'],['Years',d.yrs],['Annual income',money(num(d.inc))],['Other monthly income',money(num(d.oth))],['Monthly debts',money(num(d.debt))],['Savings after closing',money(num(d.assets))]])}
+  <h2>Credit</h2>${T([['Score',d.score],['Bankruptcy',d.bk],['Foreclosure',d.fc],['Late payments (12 mo)',d.late]])}
+  <h2>Property and loan</h2>${T([['Purpose',d.purpose],['Property',`${d.ptype||'—'}, ${d.occ||'—'}, ${String(d.state||'—').toUpperCase()}`],['Price or value',money(c.price)],['Down payment',money(num(d.down))],['Program',`${d.ltype||'—'}, ${c.term}-year fixed`],['Loan amount',money(c.loan)],['Rate',c.rate?c.rate+'%':'—'],['Principal and interest',money(c.pi)],['Tax, insurance, MI',money((c.tax||0)+(c.ins||0)+(c.mi||0))],['Total monthly payment',money(c.piti)],['Loan-to-value',pct(c.ltv)],['DTI back-end / front-end',pct(c.back)+' / '+pct(c.front)],['Reserves',c.reserves?c.reserves.toFixed(1)+' months':'—']])}
+  <h2>Documents received</h2>${T(Object.entries(S.docs).map(([k,f])=>[reqDocs(d).find(x=>x.id===k)?.name||k,`${f.name} (${(f.size/1024).toFixed(0)} KB)`]).concat(Object.keys(S.docs).length?[]:[['None','—']]))}
+  <h2>Business rule results</h2><table><tr><th>Rule</th><th>Result</th><th>Detail</th></tr>${S.results.map(r=>`<tr><td>${r.id} ${esc(r.name)}</td><td>${LBL[r.sev]}</td><td>${esc(r.detail)}</td></tr>`).join('')}</table>
+  <h2>${o.sev==='decline'?'Notes':'Conditions to close'}</h2><ul>${conditions().map(x=>`<li>${esc(x)}</li>`).join('')||'<li>None</li>'}</ul>
+  ${S.uw.length?`<h2>Human review</h2>${S.uw.map(u=>`<p><b>${esc(u.decision)}</b> by ${esc(u.name)} (${esc(u.role)}), ${esc(u.t)}<br>${esc(u.comment)}${u.conds?'<br>Conditions: '+esc(u.conds):''}</p>`).join('')}`:''}
+  ${S.memo?`<h2>AI underwriting memo</h2><p style="white-space:pre-wrap">${esc(S.memo)}</p>`:''}
+  <h2>Audit trail</h2>${T(S.audit.map(a=>[a.t,a.e]))}
+  <p class="s">Proof of concept for coursework. Rates, limits and rules are illustrative policy settings, not an offer of credit.</p></body></html>`;
+}
+function reportPDF(){
+  const {jsPDF}=window.jspdf;const doc=new jsPDF({unit:'pt',format:'letter'});
+  const o=S.outcome,c=calc(S.d),d=S.d,W=612,M=48;let y=M;
+  const col={pass:[47,107,58],cond:[138,90,0],refer:[31,79,168],decline:[176,42,20]}[o.sev];
+  const page=h=>{if(y+h>792-M){doc.addPage();y=M}};
+  const san=t=>String(t??'—').replace(/[\u2018\u2019]/g,"'").replace(/[\u201c\u201d]/g,'"').replace(/[\u2013\u2014]/g,'-').replace(/\u2022/g,'-').replace(/\u2713/g,'');
+  const text=(t,size=10,bold=false,color=[20,20,20],x=M,w=W-2*M)=>{doc.setFont('helvetica',bold?'bold':'normal');doc.setFontSize(size);doc.setTextColor(...color);const L=doc.splitTextToSize(san(t),w);L.forEach(l=>{page(size*1.35);doc.text(l,x,y+size);y+=size*1.35})};
+  const h2=t=>{y+=10;page(30);text(t,13,true);doc.setDrawColor(20);doc.line(M,y+2,W-M,y+2);y+=8};
+  const kv=rows=>rows.forEach(r=>{const L=doc.splitTextToSize(san(r[1]),300);page(L.length*13+4);doc.setFont('helvetica','normal');doc.setFontSize(10);doc.setTextColor(90);doc.text(doc.splitTextToSize(san(r[0]),190)[0],M,y+10);doc.setTextColor(20);doc.text(L,M+200,y+10);y+=L.length*13+4});
+  text(`Northgate Lending (fictional) · Mortgage Application Agent POC · ${now()}`,8,false,[100,100,100]);y+=6;
+  doc.setFillColor(...col);doc.roundedRect(M,y,W-2*M,70,6,6,'F');doc.setTextColor(255);doc.setFont('helvetica','normal');doc.setFontSize(10);doc.text(`Case ${S.caseId}`,M+16,y+20);doc.setFont('helvetica','bold');doc.setFontSize(22);doc.text(san(o.title),M+16,y+46);doc.setFont('helvetica','normal');doc.setFontSize(9);doc.text(san(o.by),M+16,y+62);y+=86;
+  h2('Applicant');kv([['Name',d.name],['Age',c.age],['Email',d.email],['Residency',d.res],['Employment',`${d.emp||'—'}${d.employer?', '+d.employer:''}`],['Annual income',money(num(d.inc))],['Credit score',d.score]]);
+  h2('Loan');kv([['Program',`${d.ltype||'—'}, ${c.term}-year fixed`],['Property',`${d.ptype||'—'}, ${d.occ||'—'}, ${String(d.state||'—').toUpperCase()}`],['Price or value',money(c.price)],['Loan amount',money(c.loan)],['Rate',c.rate?c.rate+'%':'—'],['Monthly payment (PITI)',money(c.piti)],['Loan-to-value',pct(c.ltv)],['Debt-to-income',pct(c.back)],['Reserves',c.reserves?c.reserves.toFixed(1)+' months':'—']]);
+  h2('Business rule results');S.results.forEach(r=>kv([[`${r.id} ${r.name}`,`${LBL[r.sev].toUpperCase()}: ${r.detail}`]]));
+  h2(o.sev==='decline'?'Notes':'Conditions to close');(conditions().length?conditions():['None']).forEach(x=>text('- '+x));
+  if(S.uw.length){h2('Human review');S.uw.forEach(u=>text(`${u.t}: ${u.decision} by ${u.name} (${u.role}). ${u.comment}${u.conds?' Conditions: '+u.conds:''}`))}
+  if(S.memo){h2('AI underwriting memo');text(S.memo)}
+  h2('Documents received');Object.entries(S.docs).forEach(([k,f])=>text(`- ${reqDocs(d).find(x=>x.id===k)?.name||k}: ${f.name}`));
+  h2('Audit trail');S.audit.forEach(a=>text(`${a.t}  ${a.e}`,9));
+  y+=10;text('Proof of concept for coursework. Rates, limits and rules are illustrative policy settings, not an offer of credit.',8,false,[100,100,100]);
+  return doc.output('blob');
+}
+async function download(kind){
+  const name=`${S.caseId}-decision-report.${kind}`;
+  if(!dl){if(kind==='html')return openPreview();toast('Downloads are not available in this view.');return}
+  try{
+    let data;if(kind==='pdf'){if(!window.jspdf)throw{code:'nolib'};data=reportPDF()}else data=reportHTML();
+    await dl.save({filename:name,data});audit(`Report downloaded (${kind.toUpperCase()})`);save();toast('Report saved.');
+  }catch(e){toast(e.code==='declined'?'Download cancelled.':e.code==='nolib'?'PDF library did not load; try the HTML report.':'Could not save the file ('+(e.code||'error')+').')}
+}
+function openPreview(){
+  $('#mbody').innerHTML='<iframe title="Report preview" style="width:100%;height:65vh;border:1px solid var(--line);border-radius:6px;background:#fff"></iframe><div class="row"><button class="btn sm ghost" id="copyRep">Copy report HTML</button></div>';
+  $('#mbody iframe').src=URL.createObjectURL(new Blob([reportHTML()],{type:'text/html'}));$('#modal').hidden=false;
+}
+
+/* ---------- AI (optional: Claude via the page's sample capability) ---------- */
+let ai=null,dl=null;
+async function memo(btn){
+  if(!ai)return;btn.disabled=true;btn.textContent='Writing…';
+  const c=calc(S.d),facts={program:S.d.ltype,term:c.term,loan:Math.round(c.loan||0),ltv:pct(c.ltv),dti:pct(c.back),front:pct(c.front),score:num(S.d.score),employment:S.d.emp,years:num(S.d.yrs),reserves_months:c.reserves?+c.reserves.toFixed(1):null,property:S.d.ptype,occupancy:S.d.occ,rules:S.results.map(r=>`${r.id} ${LBL[r.sev]}: ${r.detail}`),outcome:S.outcome?.title||'Pending human review',human_reviews:S.uw.map(u=>`${u.decision} by ${u.role}: ${u.comment}`)};
+  try{
+    const r=await ai(`You are a mortgage underwriting assistant. Write a concise internal memo (110 to 160 words, plain text, no markdown) about this loan file: one sentence on the request, the main strengths, the main risks tied to the rule results, and a recommendation for the human reviewer. Do not invent facts beyond these.\n\n${JSON.stringify(facts,null,1)}`,{modelTier:'quick',onText:({text})=>{const m=$('#memo')||$('#uwMemo');if(m){m.textContent=text;m.parentElement.hidden=false}}});
+    S.memo=r.text.trim();audit('AI underwriting memo generated');render();
+  }catch(e){toast(e.code==='not_granted'?'AI access was not granted.':e.code==='rate_limited'?'AI is busy; try again shortly.':'AI memo failed.');btn.disabled=false;btn.textContent='Try AI again'}
+}
+
+/* ---------- Scenarios ---------- */
+const SC={
+ 'Clean approval':{consent:1,name:'Maria Lopez',dob:'1990-04-12',email:'maria.lopez@example.com',phone:'512-555-0147',res:'U.S. citizen',vet:'No',emp:'Salaried (W-2)',employer:'Austin Medical Group',yrs:'6',inc:'145000',oth:'',debt:'650',assets:'42000',score:'752',bk:'None',fc:'None',late:'0',purpose:'Purchase',ptype:'Single-family home',occ:'Primary',state:'TX',price:'480000',down:'96000',ltype:'Conventional',term:'30 years'},
+ 'Needs underwriter (jumbo, $1.45M)':{consent:1,name:'Daniel Okafor',dob:'1978-09-30',email:'d.okafor@example.com',phone:'(415) 555-0199',res:'Permanent resident',vet:'No',emp:'Self-employed',employer:'Okafor Design Studio LLC',yrs:'1.5',inc:'420000',oth:'',debt:'2500',assets:'150000',score:'741',bk:'None',fc:'None',late:'1',purpose:'Purchase',ptype:'Condominium',occ:'Primary',state:'CA',price:'1850000',down:'400000',ltype:'Jumbo',term:'30 years'},
+ 'Decline (high debt-to-income)':{consent:1,name:'Kevin Marsh',dob:'1985-01-22',email:'kmarsh@example.com',phone:'614-555-0123',res:'U.S. citizen',vet:'No',emp:'Salaried (W-2)',employer:'Metro Logistics',yrs:'3',inc:'52000',oth:'',debt:'1400',assets:'6000',score:'640',bk:'None',fc:'None',late:'0',purpose:'Purchase',ptype:'Townhouse',occ:'Primary',state:'OH',price:'310000',down:'15000',ltype:'Conventional',term:'30 years'},
+ 'Under-age applicant (knockout)':{consent:1,name:'Tyler Brooks',dob:'2009-06-15',email:'tyler.b@example.com',phone:'303-555-0110',res:'U.S. citizen',vet:'No'}
+};
+function sampleFiles(){reqDocs(S.d).forEach(x=>{if(!S.docs[x.id])S.docs[x.id]={name:x.id+'_'+String(S.d.name||'applicant').split(' ').pop().toLowerCase()+'.pdf',size:150000+Math.floor(Math.random()*900000),type:'application/pdf'}});S.docErr={};audit('Sample documents attached (demo)')}
+
+/* ---------- Business rules view ---------- */
+$('#v-rules').innerHTML=`<div class="panel"><h1>Pre-defined business rules</h1><p class="lead" style="margin:8px 0 16px">The agent applies these ${RULES.length} rules to every application. Pass moves on; Condition adds a to-do before closing; Refer sends the case to a person; Decline stops the application.</p>
+ <div class="scroll"><table class="stack"><thead><tr><th>ID</th><th>Area</th><th>Rule</th><th>Policy</th><th>If not met</th></tr></thead><tbody>${RULES.map(r=>`<tr><td><b>${r.id}</b></td><td>${r.area}</td><td>${r.name}</td><td>${r.text}</td><td>${r.onFail}</td></tr>`).join('')}</tbody></table></div>
+ <div class="sec"><h3>Program table</h3><div class="scroll"><table><thead><tr><th>Program</th><th class="num">Min score</th><th class="num">30-yr rate</th><th class="num">15-yr rate</th><th>Max LTV (primary / second / investment)</th></tr></thead><tbody>${Object.keys(RATES).map(k=>`<tr><td>${k}</td><td class="num">${MINSCORE[k]}</td><td class="num">${RATES[k][30]}%</td><td class="num">${RATES[k][15]}%</td><td>${['Primary','Second home','Investment'].map(o=>MAXLTV[k][o]?pct(MAXLTV[k][o]):'n/a').join(' / ')}</td></tr>`).join('')}</tbody></table></div></div>
+ <div class="sec"><h3>Human approval authority</h3><ul><li><b>Underwriter</b>: any referral not listed below.</li><li><b>Senior underwriter</b>: Jumbo loans, DTI above 45%, past bankruptcy.</li><li><b>Credit committee</b>: loans over $1,000,000.</li></ul></div>
+ <div class="sec"><h3>Input checks (errors and alerts)</h3><ul><li>Required fields; first and last name; valid email, 10-digit phone, two-letter state.</li><li>Date of birth not in the future; years employed not longer than working life; score 300 to 850.</li><li>Down payment below price; loan within program limits; VA needs service; FHA and VA need a primary residence.</li><li>Files must be PDF, JPG or PNG, not empty, 10 MB or less; e-signature must match the applicant name.</li></ul></div>
+ <p class="note">Rates and limits are illustrative settings for this proof of concept, not a credit offer.</p></div>`;
+
+/* ---------- Events ---------- */
+function show(v){document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));['app','uw','rules'].forEach(k=>$('#v-'+k).hidden=k!==v);scrollTo({top:0})}
+function toast(t){const e=$('#toast');e.textContent=t;e.hidden=false;clearTimeout(toast.h);toast.h=setTimeout(()=>e.hidden=true,3200)}
+document.querySelector('.tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)show(b.dataset.v)});
+$('#scen').innerHTML=Object.keys(SC).map(k=>`<button class="btn ghost sm" data-sc="${esc(k)}">${esc(k)}</button>`).join('')+'<button class="btn ghost sm" data-sc="">Clear and start over</button>';
+$('#scen').addEventListener('click',e=>{const b=e.target.closest('[data-sc]');if(!b)return;S=fresh();errs={};uwErr={};
+  if(b.dataset.sc){S.d={...SC[b.dataset.sc]};audit(`Demo scenario loaded: ${b.dataset.sc}`)}
+  say('agent',`<p>Hello, I’m the Northgate mortgage agent. I’ll guide you through six short steps, check your answers against lending policy as we go, and give you a decision with a downloadable report.</p>${b.dataset.sc?'<p class="kv">Demo data loaded: press Continue on each step.</p>':''}`);render();show('app')});
+document.addEventListener('input',e=>{const t=e.target;
+  if(t.dataset.k){S.d[t.dataset.k]=t.type==='checkbox'?t.checked:t.value;delete errs[t.dataset.k];sideHTML();save()}
+  if(t.dataset.u){S.uwDraft=S.uwDraft||{};S.uwDraft[t.dataset.u]=t.value;save()}
+  if(t.dataset.ack){S.uwDraft=S.uwDraft||{};S.uwDraft['ack_'+t.dataset.ack]=t.checked;save()}});
+document.addEventListener('change',e=>{const t=e.target;
+  if(t.dataset.u==='decision'){(S.uwDraft=S.uwDraft||{}).decision=t.value;renderUW()}
+  if(t.dataset.up&&t.files[0])takeFile(t.dataset.up,t.files[0])});
+function takeFile(slot,f){
+  S.docErr=S.docErr||{};const m=checkFile(f);
+  if(m){S.docErr[slot]=m;delete S.docs[slot];say('agent',`<p>I couldn’t accept <b>${esc(f.name)}</b>: ${esc(m)}</p>`,'alert');audit(`Upload rejected (${f.name}): ${m}`)}
+  else{delete S.docErr[slot];delete errs['doc_'+slot];
+    if(Object.entries(S.docs).some(([k,x])=>k!==slot&&x.name===f.name&&x.size===f.size))say('agent',`<p>Heads up: <b>${esc(f.name)}</b> looks identical to a file you already uploaded for another document. Please check it is the right one.</p>`,'warn alert');
+    S.docs[slot]={name:f.name,size:f.size,type:f.type};audit(`Document received: ${f.name}`)}
+  render();
+}
+document.addEventListener('dragover',e=>{const s=e.target.closest('.slot');if(s){e.preventDefault();s.classList.add('drag')}});
+document.addEventListener('dragleave',e=>{const s=e.target.closest('.slot');if(s)s.classList.remove('drag')});
+document.addEventListener('drop',e=>{const s=e.target.closest('.slot');if(s){e.preventDefault();const f=e.dataTransfer.files[0];if(f)takeFile(s.dataset.slot,f)}});
+document.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='form')cont();if(e.target.id==='uwForm')uwSubmit()});
+document.addEventListener('click',e=>{const t=e.target.closest('button,[data-view]');if(!t)return;
+  if(t.id==='back'){S.step--;errs={};render()}
+  if(t.dataset.goto){S.step=+t.dataset.goto;errs={};render()}
+  if(t.dataset.view)show(t.dataset.view);
+  if(t.id==='sampleDocs'){sampleFiles();render()}
+  if(t.id==='dlPdf')download('pdf');
+  if(t.id==='dlHtml')download('html');
+  if(t.id==='preview')openPreview();
+  if(t.id==='aiMemo'||t.id==='uwAi')memo(t);
+  if(t.id==='mclose')$('#modal').hidden=true;
+  if(t.id==='copyRep')navigator.clipboard.writeText(reportHTML()).then(()=>toast('Report HTML copied.'),()=>toast('Copy was blocked.'));
+  if(t.id==='revise'){S.status='draft';S.outcome=null;S.step=1;errs={};audit('Applicant chose to revise the application');say('agent','<p>No problem. Your answers are kept; change what you need and continue.</p>');render()}
+  if(t.id==='restart'){$('#scen [data-sc=""]').click()}
+});
+$('#modal').addEventListener('click',e=>{if(e.target.id==='modal')$('#modal').hidden=true});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')$('#modal').hidden=true});
+
+if(!S.log.length)say('agent','<p>Hello, I’m the Northgate mortgage agent. I’ll guide you through six short steps, check your answers against lending policy as we go, and give you a decision with a downloadable report.</p><p class="kv">Tip: the Demo scenarios panel pre-fills sample applicants.</p>');
+render();
+let booted=false;const boot=()=>{if(booted||!window.claude?.use)return;booted=true;
+  claude.use('downloads').then(x=>{dl=x;render()}).catch(()=>{});
+  claude.use('sample').then(x=>{ai=x;render()}).catch(()=>{});};
+boot();addEventListener('load',boot);
+}
+</script>
+</body>
+</html>
